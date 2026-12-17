@@ -137,6 +137,7 @@ const TRIPLE_SPREAD  = 0.2;       // separación en radianes entre las balas del
 // duration en segundos; weight es el peso relativo en el sorteo de tipo
 const POWERUPS = {
   triple: { label: 'T', name: 'TRIPLE', sides: 3, color: '#ffe600', duration: 10, weight: 3 },
+  shield: { label: 'E', name: 'ESCUDO', sides: 6, color: '#50ff78', duration: 5,  weight: 3 },
 };
 
 // Parpadeo de aviso durante los últimos 2 segundos
@@ -256,6 +257,16 @@ class Ship {
 
   draw() {
     if (this.dead) return;
+
+    // Anillo del escudo
+    if (this.has('shield') && !expiring(this.effects.shield)) {
+      ctx.strokeStyle = POWERUPS.shield.color;
+      ctx.lineWidth   = 1.5;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, 25, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // Parpadeo durante invencibilidad de reaparición
     if (this.invincible > 0 && Math.floor(this.invincible * 8) % 2 === 0) return;
 
@@ -445,7 +456,13 @@ function update(dt) {
   if (ship.invincible <= 0) {
     for (const a of asteroids) {
       if (dist(ship, a) < ship.radius + a.radius * 0.82) {
-        killShip();
+        if (ship.has('shield')) {
+          // El escudo absorbe el golpe; la invencibilidad breve permite apartarse
+          ship.effects.shield = 0;
+          ship.invincible     = 1;
+        } else {
+          killShip();
+        }
         break;
       }
     }
