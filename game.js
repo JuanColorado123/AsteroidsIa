@@ -5,6 +5,19 @@ const ctx = canvas.getContext('2d');
 const W = 800;
 const H = 600;
 
+// El juego siempre dibuja en 800x600; el lienzo se escala a la ventana con nitidez
+function fitCanvas() {
+  const scale = Math.min((window.innerWidth - 8) / W, (window.innerHeight - 8) / H);
+  const dpr   = window.devicePixelRatio || 1;
+  canvas.style.width  = `${W * scale}px`;
+  canvas.style.height = `${H * scale}px`;
+  canvas.width  = Math.round(W * scale * dpr);
+  canvas.height = Math.round(H * scale * dpr);
+  ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+}
+window.addEventListener('resize', fitCanvas);
+fitCanvas();
+
 // ── Input ─────────────────────────────────────────────────────────────────────
 const keys = {};         // teclas mantenidas
 const justPressed = {};  // pulsaciones pendientes (se consumen con pressed)
