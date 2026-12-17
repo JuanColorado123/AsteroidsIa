@@ -132,12 +132,14 @@ class Asteroid {
 // ── Power-ups ─────────────────────────────────────────────────────────────────
 const POWERUP_CHANCE = 0.12;      // probabilidad de soltar un ítem por asteroide destruido
 const POWERUP_TTL    = 10;        // segundos que el ítem permanece en pantalla
+const SLOW_FACTOR    = 0.5;       // velocidad de los asteroides en cámara lenta
 const TRIPLE_SPREAD  = 0.2;       // separación en radianes entre las balas del abanico
 
 // duration en segundos; weight es el peso relativo en el sorteo de tipo
 const POWERUPS = {
   triple: { label: 'T', name: 'TRIPLE', sides: 3, color: '#ffe600', duration: 10, weight: 3 },
   shield: { label: 'E', name: 'ESCUDO', sides: 6, color: '#50ff78', duration: 5,  weight: 3 },
+  slow:   { label: 'L', name: 'LENTO',  sides: 4, color: '#5cf',    duration: 6,  weight: 3 },
 };
 
 // Parpadeo de aviso durante los últimos 2 segundos
@@ -419,7 +421,8 @@ function update(dt) {
 
   ship.update(dt);
   bullets.forEach(b => b.update(dt));
-  asteroids.forEach(a => a.update(dt));
+  const asteroidDt = ship.has('slow') ? dt * SLOW_FACTOR : dt;
+  asteroids.forEach(a => a.update(asteroidDt));
   particles.forEach(p => p.update(dt));
   powerUps.forEach(p => p.update(dt));
 
