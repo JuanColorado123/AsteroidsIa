@@ -235,7 +235,7 @@ class Ship {
 
     const ROT   = 3.5;   // rad/s
     const THRUST = 260 * (this.has('hyper') ? HYPER_FACTOR : 1);  // px/s²
-    const DRAG   = 0.987;
+    const DRAG   = Math.pow(0.987, dt * 60);  // rozamiento equivalente a 60 fps en cualquier pantalla
 
     if (keys['ArrowLeft'])  this.angle -= ROT * dt;
     if (keys['ArrowRight']) this.angle += ROT * dt;
@@ -345,6 +345,7 @@ let ship, bullets, asteroids, particles, powerUps;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
+let gameOverTimer;  // segundos hasta que se permite reiniciar
 let novaWave;   // onda expansiva en curso: { x, y, ttl } o null
 
 function spawnAsteroids(count) {
@@ -405,6 +406,7 @@ function killShip() {
   lives--;
   if (lives <= 0) {
     state = 'gameover';
+    gameOverTimer = 0.8;
   } else {
     state     = 'dead';
     deadTimer = 2;
@@ -422,7 +424,9 @@ function update(dt) {
   }
 
   if (state === 'gameover') {
-    if (pressed('Space')) initGame();
+    // La espera inicial evita reiniciar sin querer al morir disparando
+    gameOverTimer -= dt;
+    if (pressed('Space') && gameOverTimer <= 0) { initGame(); return; }
     particles.forEach(p => p.update(dt));
     particles = particles.filter(p => !p.dead);
     return;
@@ -430,6 +434,7 @@ function update(dt) {
 
   if (state === 'dead') {
     deadTimer -= dt;
+    pressed('Space');   // descarta la pulsación para no disparar al reaparecer
     particles.forEach(p => p.update(dt));
     particles = particles.filter(p => !p.dead);
     asteroids.forEach(a => a.update(dt));
@@ -439,8 +444,8 @@ function update(dt) {
     return;
   }
 
-  // Disparar
-  if (pressed('Space')) {
+  // Disparar (mantener pulsado dispara en ráfaga)
+  if (pressed('Space') || keys['Space']) {
     bullets.push(...ship.tryShoot());
   }
 
