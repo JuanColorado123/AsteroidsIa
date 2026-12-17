@@ -10,6 +10,7 @@ const keys = {};         // teclas mantenidas
 const justPressed = {};  // pulsaciones pendientes (se consumen con pressed)
 
 window.addEventListener('keydown', e => {
+  sound.unlock();   // el navegador solo permite audio tras una acción del usuario
   justPressed[e.code] = !keys[e.code];
   keys[e.code] = true;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code))
@@ -39,6 +40,83 @@ const randInt = (min, max) => Math.floor(rand(min, max + 1));
 const store = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); } catch { /* sin guardado */ } },
+};
+
+// ── Sonido ────────────────────────────────────────────────────────────────────
+// Todo se sintetiza con Web Audio, sin archivos. Sin soporte, los métodos no hacen nada.
+const VOLUME = 0.5;
+
+const sound = {
+  ac: null,
+  out: null,
+  noiseBuffer: null,
+  muted: store.get('asteroids-muted') === '1',
+
+  unlock() {
+    if (this.ac) {
+      if (this.ac.state === 'suspended') this.ac.resume();
+      return;
+    }
+    if (!window.AudioContext) return;
+    this.ac  = new AudioContext();
+    this.out = this.ac.createGain();
+    this.out.gain.value = this.muted ? 0 : VOLUME;
+    this.out.connect(this.ac.destination);
+
+    this.noiseBuffer = this.ac.createBuffer(1, this.ac.sampleRate, this.ac.sampleRate);
+    const data = this.noiseBuffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = rand(-1, 1);
+  },
+
+  toggleMute() {
+    this.muted = !this.muted;
+    store.set('asteroids-muted', this.muted ? '1' : '0');
+    if (this.out) this.out.gain.value = this.muted ? 0 : VOLUME;
+  },
+
+  // Conecta source → [filter] → volumen decreciente → salida
+  play(source, dur, vol, delay, filter) {
+    const t = this.ac.currentTime + delay;
+    const gain = this.ac.createGain();
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    if (filter) source.connect(filter).connect(gain);
+    else source.connect(gain);
+    gain.connect(this.out);
+    source.start(t);
+    source.stop(t + dur);
+  },
+
+  tone(type, from, to, dur, vol, delay = 0) {
+    if (!this.ac || this.muted) return;
+    const osc = this.ac.createOscillator();
+    const t = this.ac.currentTime + delay;
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, t);
+    osc.frequency.exponentialRampToValueAtTime(to, t + dur);
+    this.play(osc, dur, vol, delay);
+  },
+
+  noise(cutoff, dur, vol) {
+    if (!this.ac || this.muted) return;
+    const src = this.ac.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop   = true;
+    const filter = this.ac.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = cutoff;
+    this.play(src, dur, vol, 0, filter);
+  },
+
+  shoot()         { this.tone('square', 880, 180, 0.12, 0.12); },
+  thrust()        { this.noise(220, 0.14, 0.35); },
+  explosion(size) { this.noise(1800 / size, 0.2 + size * 0.15, 0.5); },
+  death()         { this.noise(500, 1.1, 0.8); this.tone('sawtooth', 300, 40, 0.9, 0.2); },
+  nova()          { this.noise(900, 1.2, 0.9); this.tone('sine', 160, 30, 1.2, 0.7); },
+  shieldBreak()   { this.tone('triangle', 900, 200, 0.3, 0.35); },
+  beat(high)      { this.tone('sine', high ? 72 : 58, 45, 0.12, 0.6); },
+  pickup()        { [440, 660, 880].forEach((f, i) => this.tone('square', f, f, 0.08, 0.1, i * 0.07)); },
+  extraLife()     { [523, 659, 784, 1047].forEach((f, i) => this.tone('square', f, f, 0.12, 0.12, i * 0.1)); },
 };
 
 // ── Bullet ────────────────────────────────────────────────────────────────────
@@ -236,6 +314,7 @@ class Ship {
     this.vy     = 0;
     this.radius = 12;
     this.thrusting     = false;
+    this.thrustSound   = 0;   // segundos hasta el siguiente soplido del propulsor
     this.invincible    = 3;
     this.shootCooldown = 0;
     this.dead          = false;
@@ -256,7 +335,9 @@ class Ship {
     if (keys['ArrowRight']) this.angle += ROT * dt;
 
     this.thrusting = !!keys['ArrowUp'];
+    this.thrustSound -= dt;
     if (this.thrusting) {
+      if (this.thrustSound <= 0) { sound.thrust(); this.thrustSound = 0.08; }
       this.vx += Math.cos(this.angle) * THRUST * dt;
       this.vy += Math.sin(this.angle) * THRUST * dt;
     }
@@ -270,6 +351,7 @@ class Ship {
   tryShoot() {
     if (this.shootCooldown > 0 || this.dead) return [];
     this.shootCooldown = 0.2;
+    sound.shoot();
     const NOSE = 21;
     const ox = this.x + Math.cos(this.angle) * NOSE;
     const oy = this.y + Math.sin(this.angle) * NOSE;
@@ -394,6 +476,7 @@ const reducedMotion = !!window.matchMedia
 
 let ship, bullets, asteroids, particles, powerUps, texts;
 let bannerTimer, shakeTimer;
+let beatTimer, beatHigh;   // latido grave de fondo
 let score, lives, level;
 let state;      // 'title' | 'playing' | 'dead' | 'gameover'
 let paused = false;
@@ -425,6 +508,8 @@ function initGame() {
   novaWave  = null;
   bannerTimer = BANNER_TIME;
   shakeTimer  = 0;
+  beatTimer   = 1;
+  beatHigh    = false;
   score  = 0;
   lives  = 3;
   level  = 1;
@@ -448,6 +533,7 @@ function addScore(points, x, y) {
   texts.push(new FloatingText(x, y, `+${points}`));
   if (Math.floor(score / EXTRA_LIFE_EVERY) > before) {
     lives++;
+    sound.extraLife();
     texts.push(new FloatingText(ship.x, ship.y - 28, 'VIDA EXTRA', '#50ff78'));
   }
 }
@@ -457,6 +543,7 @@ function explode(x, y, count = 8) {
 }
 
 function collectPowerUp(type) {
+  sound.pickup();
   if (type === 'nova') ship.bombs++;
   else ship.effects[type] = POWERUPS[type].duration;
 }
@@ -464,6 +551,7 @@ function collectPowerUp(type) {
 // Destruye todos los asteroides sin dejar fragmentos
 function detonateNova() {
   ship.bombs--;
+  sound.nova();
   novaWave = { x: ship.x, y: ship.y, ttl: NOVA_WAVE_TIME };
   shakeTimer = SHAKE_TIME;
   for (const a of asteroids) {
@@ -475,6 +563,7 @@ function detonateNova() {
 
 function killShip() {
   explode(ship.x, ship.y, 24);
+  sound.death();
   shakeTimer = SHAKE_TIME;
   ship.dead = true;
   ship.effects = {};
@@ -489,6 +578,16 @@ function killShip() {
   }
 }
 
+// Latido que se acelera cuanto menos masa de asteroides queda
+function updateBeat(dt) {
+  beatTimer -= dt;
+  if (beatTimer > 0) return;
+  const mass = asteroids.reduce((sum, a) => sum + a.size, 0);
+  beatTimer = 0.3 + 0.7 * Math.min(1, mass / 12);
+  beatHigh  = !beatHigh;
+  sound.beat(beatHigh);
+}
+
 // ── Update ────────────────────────────────────────────────────────────────────
 function update(dt) {
   // Se lee en todos los estados para que la pulsación no quede pendiente al reaparecer
@@ -496,6 +595,7 @@ function update(dt) {
   const pPressed    = pressed('KeyP');
   const escPressed  = pressed('Escape');
 
+  if (pressed('KeyM')) sound.toggleMute();
   if ((pPressed || escPressed) && (state === 'playing' || state === 'dead')) paused = !paused;
   if (paused) {
     pressed('Space');   // descarta la pulsación para no disparar al reanudar
@@ -546,6 +646,7 @@ function update(dt) {
 
   if (bombPressed && ship.bombs > 0) detonateNova();
 
+  updateBeat(dt);
   ship.update(dt);
   bullets.forEach(b => b.update(dt));
   const asteroidDt = ship.has('slow') ? dt * SLOW_FACTOR : dt;
@@ -574,6 +675,7 @@ function update(dt) {
         a.dead = true;
         addScore(POINTS[a.size], a.x, a.y);
         explode(a.x, a.y, a.size * 5);
+        sound.explosion(a.size);
         newAsteroids.push(...a.split());
         if (Math.random() < POWERUP_CHANCE) powerUps.push(new PowerUp(a.x, a.y));
       }
@@ -588,6 +690,7 @@ function update(dt) {
       if (dist(ship, a) < ship.radius + a.radius * 0.82) {
         if (ship.has('shield')) {
           // El escudo absorbe el golpe; la invencibilidad breve permite apartarse
+          sound.shieldBreak();
           ship.effects.shield = 0;
           ship.invincible     = 1;
         } else {
@@ -621,6 +724,13 @@ function drawLifeIcon(x, y) {
 }
 
 function drawHUD() {
+  if (sound.muted) {
+    ctx.textAlign = 'right';
+    ctx.font      = '12px monospace';
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillText('[M] SIN SONIDO', W - 14, H - 14);
+  }
+
   ctx.fillStyle = '#fff';
   ctx.font = '15px monospace';
 
@@ -683,6 +793,7 @@ const CONTROLS = [
   ['ESPACIO', 'DISPARAR'],
   ['B', 'BOMBA NOVA'],
   ['P', 'PAUSA'],
+  ['M', 'SILENCIAR'],
 ];
 
 function drawTitle() {
