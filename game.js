@@ -17,6 +17,12 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 
+// Al perder el foco no llega el keyup: se sueltan las teclas y se pausa
+window.addEventListener('blur', () => {
+  for (const code in keys) keys[code] = false;
+  if (state === 'playing' || state === 'dead') paused = true;
+});
+
 function pressed(code) {
   const val = justPressed[code];
   justPressed[code] = false;
@@ -28,6 +34,12 @@ const wrap  = (v, max) => ((v % max) + max) % max;
 const dist  = (a, b)   => Math.hypot(a.x - b.x, a.y - b.y);
 const rand  = (min, max) => min + Math.random() * (max - min);
 const randInt = (min, max) => Math.floor(rand(min, max + 1));
+
+// Guardado local; si el navegador lo bloquea, el juego sigue sin guardar
+const store = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch { /* sin guardado */ } },
+};
 
 // ── Bullet ────────────────────────────────────────────────────────────────────
 class Bullet {
@@ -383,7 +395,10 @@ const reducedMotion = !!window.matchMedia
 let ship, bullets, asteroids, particles, powerUps, texts;
 let bannerTimer, shakeTimer;
 let score, lives, level;
-let state;      // 'playing' | 'dead' | 'gameover'
+let state;      // 'title' | 'playing' | 'dead' | 'gameover'
+let paused = false;
+let best = Number(store.get('asteroids-best')) || 0;
+let newRecord;  // la partida actual ha superado el récord
 let deadTimer;
 let gameOverTimer;  // segundos hasta que se permite reiniciar
 let novaWave;   // onda expansiva en curso: { x, y, ttl } o null
@@ -413,6 +428,7 @@ function initGame() {
   score  = 0;
   lives  = 3;
   level  = 1;
+  newRecord = false;
   state  = 'playing';
   spawnAsteroids(4);
 }
@@ -428,6 +444,7 @@ function nextLevel() {
 function addScore(points, x, y) {
   const before = Math.floor(score / EXTRA_LIFE_EVERY);
   score += points;
+  if (score > best) { best = score; newRecord = true; }
   texts.push(new FloatingText(x, y, `+${points}`));
   if (Math.floor(score / EXTRA_LIFE_EVERY) > before) {
     lives++;
@@ -465,6 +482,7 @@ function killShip() {
   if (lives <= 0) {
     state = 'gameover';
     gameOverTimer = 0.8;
+    if (newRecord) store.set('asteroids-best', best);
   } else {
     state     = 'dead';
     deadTimer = 2;
@@ -475,6 +493,14 @@ function killShip() {
 function update(dt) {
   // Se lee en todos los estados para que la pulsación no quede pendiente al reaparecer
   const bombPressed = pressed('KeyB');
+  const pPressed    = pressed('KeyP');
+  const escPressed  = pressed('Escape');
+
+  if ((pPressed || escPressed) && (state === 'playing' || state === 'dead')) paused = !paused;
+  if (paused) {
+    pressed('Space');   // descarta la pulsación para no disparar al reanudar
+    return;
+  }
 
   // Efectos visuales: avanzan en todos los estados
   if (bannerTimer > 0) bannerTimer -= dt;
@@ -484,6 +510,12 @@ function update(dt) {
   if (novaWave) {
     novaWave.ttl -= dt;
     if (novaWave.ttl <= 0) novaWave = null;
+  }
+
+  if (state === 'title') {
+    asteroids.forEach(a => a.update(dt));
+    if (pressed('Space')) initGame();
+    return;
   }
 
   if (state === 'gameover') {
@@ -597,6 +629,9 @@ function drawHUD() {
 
   ctx.textAlign = 'center';
   ctx.fillText(`NIVEL ${level}`, W / 2, 26);
+  ctx.font = '12px monospace';
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.fillText(`RÉCORD ${best}`, W / 2, 44);
 
   for (let i = 0; i < lives; i++)
     drawLifeIcon(W - 16 - i * 22, 18);
@@ -642,9 +677,54 @@ function drawOverlay(title, sub) {
   ctx.fillText(sub, W / 2, H / 2 + 22);
 }
 
+const CONTROLS = [
+  ['← →', 'ROTAR'],
+  ['↑', 'PROPULSAR'],
+  ['ESPACIO', 'DISPARAR'],
+  ['B', 'BOMBA NOVA'],
+  ['P', 'PAUSA'],
+];
+
+function drawTitle() {
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fff';
+  ctx.font      = 'bold 64px monospace';
+  ctx.fillText('ASTEROIDS', W / 2, 190);
+
+  ctx.font = '18px monospace';
+  if (Math.floor(performance.now() / 500) % 2 === 0)
+    ctx.fillText('ESPACIO PARA EMPEZAR', W / 2, 250);
+
+  ctx.font = '14px monospace';
+  CONTROLS.forEach(([key, action], i) => {
+    const y = 330 + i * 24;
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'right';
+    ctx.fillText(key, W / 2 - 14, y);
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.textAlign = 'left';
+    ctx.fillText(action, W / 2 + 14, y);
+  });
+
+  if (best > 0) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = POWERUPS.triple.color;
+    ctx.fillText(`RÉCORD ${best}`, W / 2, 520);
+  }
+}
+
 function draw() {
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, W, H);
+
+  if (state === 'title') {
+    ctx.save();
+    ctx.globalAlpha = 0.35;   // fondo atenuado para leer el texto
+    asteroids.forEach(a => a.draw());
+    ctx.restore();
+    drawTitle();
+    return;
+  }
 
   ctx.save();
   if (shakeTimer > 0 && !reducedMotion) {
@@ -670,7 +750,9 @@ function draw() {
   }
 
   if (state === 'gameover')
-    drawOverlay('GAME OVER', `PUNTAJE: ${score}   —   ESPACIO PARA REINICIAR`);
+    drawOverlay('GAME OVER', `${newRecord ? '¡NUEVO RÉCORD!' : 'PUNTAJE'}: ${score}   —   ESPACIO PARA REINICIAR`);
+  else if (paused)
+    drawOverlay('PAUSA', 'P PARA CONTINUAR');
 }
 
 // ── Loop principal ────────────────────────────────────────────────────────────
@@ -684,5 +766,6 @@ function loop(ts) {
   requestAnimationFrame(loop);
 }
 
-initGame();
+initGame();        // crea los asteroides que se ven detrás del título
+state = 'title';
 requestAnimationFrame(loop);
