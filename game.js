@@ -6,8 +6,8 @@ const W = 800;
 const H = 600;
 
 // ── Input ─────────────────────────────────────────────────────────────────────
-const keys = {};
-const justPressed = {};
+const keys = {};         // teclas mantenidas
+const justPressed = {};  // pulsaciones pendientes (se consumen con pressed)
 
 window.addEventListener('keydown', e => {
   justPressed[e.code] = !keys[e.code];
@@ -62,6 +62,13 @@ const RADII  = [0, 16, 30, 50];   // por tamaño 1, 2, 3
 const SPEEDS = [0, 85, 55, 32];   // velocidad base por tamaño
 const POINTS = [0, 100, 50, 20];  // puntos por tamaño
 
+// Variante de asteroide grande con muesca; vértices relativos al radio
+const NOTCHED_SHAPE = [
+  [ 0.50, -0.80], [ 0.39, -0.20], [ 0.96, -0.02], [ 0.80,  0.60], [ 0.30,  0.57],
+  [ 0.05,  0.97], [-0.64,  0.63], [-0.96,  0.04], [-0.80, -0.58], [-0.05, -0.97],
+];
+const NOTCHED_CHANCE = 0.5;       // proporción de asteroides grandes con esta forma
+
 class Asteroid {
   constructor(x, y, size = 3) {
     this.x    = x;
@@ -77,13 +84,17 @@ class Asteroid {
     this.rotSpeed = rand(-1.2, 1.2);
     this.rot = rand(0, Math.PI * 2);
 
-    // Polígono irregular
-    const n = randInt(8, 13);
-    this.verts = [];
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const r = this.radius * rand(0.6, 1.0);
-      this.verts.push([Math.cos(a) * r, Math.sin(a) * r]);
+    if (size === 3 && Math.random() < NOTCHED_CHANCE) {
+      this.verts = NOTCHED_SHAPE.map(([vx, vy]) => [vx * this.radius, vy * this.radius]);
+    } else {
+      // Polígono irregular
+      const n = randInt(8, 13);
+      this.verts = [];
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const r = this.radius * rand(0.6, 1.0);
+        this.verts.push([Math.cos(a) * r, Math.sin(a) * r]);
+      }
     }
   }
 
