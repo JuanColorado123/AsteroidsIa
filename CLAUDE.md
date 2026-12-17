@@ -20,12 +20,13 @@ Behavior changes have to be verified by playing in the browser. Controls: `←` 
 ## Architecture (`game.js`)
 
 - **Loop:** `loop()` calls `update(dt)` then `draw()` on each animation frame. `dt` is in seconds and capped at 0.05, so express speeds and timers per second. The exception is the ship's `DRAG`, applied once per frame and therefore frame-rate dependent.
-- **Entities:** `Bullet`, `Asteroid`, `Ship` and `Particle` each have `update(dt)` and `draw()`. They are removed by setting `dead = true`, after which `update()` filters the global arrays. `Ship` is a single instance that is `reset()` rather than recreated.
+- **Entities:** `Bullet`, `Asteroid`, `Ship`, `Particle` and `PowerUp` each have `update(dt)` and `draw()`. They are removed by setting `dead = true`, after which `update()` filters the global arrays. `Ship` is a single instance that is `reset()` rather than recreated.
 - **State machine:** the global `state` is `'playing'`, `'dead'` (2 s respawn delay) or `'gameover'`. `update()` returns early for the last two, and each advances only some entities (bullets freeze in both, asteroids freeze in `'gameover'`). A new entity type has to be handled in each branch, in `draw()`, and reset in `initGame()` and possibly `nextLevel()`.
 - **Collisions:** resolved inside `update()` with center distance (`dist`). Fragments from `split()` go into a temporary array and are appended after the bullet loop, so a new fragment cannot be hit in the frame it appears. Ship collision uses 82% of the asteroid radius and is skipped while `ship.invincible > 0`. Distance checks ignore screen wrapping.
 - **Asteroid tuning:** `RADII`, `SPEEDS` and `POINTS` are indexed by size 1 (small) to 3 (large); index 0 is a placeholder.
+- **Power-ups:** the `POWERUPS` table defines each type (shape, color, duration, draw weight); bullet kills drop them with `POWERUP_CHANCE`. Active effects are seconds left in `ship.effects`, queried with `ship.has(type)`. They are cleared in `killShip()` but survive `ship.reset()`, so they carry over between levels, as do items in the global `powerUps`.
 - **Input:** `keys` holds held keys; `pressed(code)` is edge-triggered and consumes the press. A press that is not consumed (for example `Space` during `'dead'`) stays pending until something reads it.
 
 ## README
 
-`README.md` still mentions power-ups and a shooting-star asteroid. Both were removed from the code (commit `13e713f`), so treat `game.js` as the source of truth and keep the README's controls and scoring tables in sync when changing them.
+Keep the controls, scoring and power-up tables in `README.md` in sync with `game.js` when changing them.
