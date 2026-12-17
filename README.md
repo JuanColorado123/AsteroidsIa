@@ -32,16 +32,22 @@ Luego visita `http://localhost:3000`.
 | --------- | ---------- |
 | `←` `→`   | Rotar nave |
 | `↑`       | Propulsar  |
-| `Espacio` | Disparar   |
+| `Espacio` | Disparar (mantener para ráfaga), empezar y reiniciar |
 | `B`       | Detonar bomba nova |
+| `P` / `Esc` | Pausa (automática al cambiar de ventana) |
+| `M`       | Silenciar o activar el sonido |
 
 ## Puntuación
 
-| Asteroide | Puntos |
+| Objetivo  | Puntos |
 | --------- | ------ |
 | Grande    | 20     |
 | Mediano   | 50     |
 | Pequeño   | 100    |
+| OVNI grande  | 200  |
+| OVNI pequeño | 1000 |
+
+Cada 10 000 puntos se gana una vida extra. El récord se guarda en el navegador.
 
 ## Power-ups
 
@@ -55,8 +61,15 @@ Aparecen a veces al destruir un asteroide y se recogen tocándolos con la nave. 
 | `H` (pentágono) | Hiperpropulsión: mucha más aceleración y velocidad máxima | 8 s |
 | `N` (octágono)  | Bomba nova (escasa): se guarda y, con `B`, destruye todos los asteroides en pantalla | Un uso |
 
+## OVNI
+
+Cruza la pantalla cada cierto tiempo. El grande dispara al azar; el pequeño, que aparece desde el nivel 3, apunta a la nave. Al derribarlo a tiros siempre suelta un power-up.
+
 ## Características
 
 - 3 vidas con invencibilidad temporal al reaparecer (parpadeo)
 - Asteroides se parten en fragmentos más pequeños al ser destruidos
-- Partículas de explosión al destruir asteroides
+- Los asteroides son más rápidos en cada nivel
+- Partículas de explosión, puntos flotantes y sacudida de pantalla
+- Sonido sintetizado con Web Audio, sin archivos
+- El lienzo se adapta al tamaño de la ventana
