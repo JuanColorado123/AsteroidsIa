@@ -114,6 +114,8 @@ const sound = {
   death()         { this.noise(500, 1.1, 0.8); this.tone('sawtooth', 300, 40, 0.9, 0.2); },
   nova()          { this.noise(900, 1.2, 0.9); this.tone('sine', 160, 30, 1.2, 0.7); },
   shieldBreak()   { this.tone('triangle', 900, 200, 0.3, 0.35); },
+  siren(small)    { this.tone('triangle', small ? 900 : 480, small ? 1200 : 640, 0.16, 0.08); },
+  ufoShoot()      { this.tone('sawtooth', 500, 120, 0.18, 0.1); },
   beat(high)      { this.tone('sine', high ? 72 : 58, 45, 0.12, 0.6); },
   pickup()        { [440, 660, 880].forEach((f, i) => this.tone('square', f, f, 0.08, 0.1, i * 0.07)); },
   extraLife()     { [523, 659, 784, 1047].forEach((f, i) => this.tone('square', f, f, 0.12, 0.12, i * 0.1)); },
@@ -121,13 +123,13 @@ const sound = {
 
 // ── Bullet ────────────────────────────────────────────────────────────────────
 class Bullet {
-  constructor(x, y, angle) {
+  constructor(x, y, angle, { speed = 520, ttl = 1.1, color = '#fff' } = {}) {
     this.x = x;
     this.y = y;
-    const SPEED = 520;
-    this.vx = Math.cos(angle) * SPEED;
-    this.vy = Math.sin(angle) * SPEED;
-    this.ttl  = 1.1;
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+    this.ttl   = ttl;
+    this.color = color;
     this.radius = 2;
     this.dead = false;
   }
@@ -140,7 +142,7 @@ class Bullet {
   }
 
   draw() {
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = this.color;
     ctx.beginPath();
     ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
     ctx.fill();
@@ -292,6 +294,81 @@ class PowerUp {
     ctx.textAlign    = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, 0, 1);
+    ctx.restore();
+  }
+}
+
+// ── OVNI ──────────────────────────────────────────────────────────────────────
+const UFO_COLOR = '#ff5a5a';
+const UFO_LARGE = { radius: 20, speed: 90,  points: 200,  fireEvery: 1.6 };   // dispara al azar
+const UFO_SMALL = { radius: 12, speed: 130, points: 1000, fireEvery: 1.2 };   // apunta a la nave
+const UFO_SMALL_LEVEL = 3;        // nivel desde el que aparecen los pequeños
+const ufoDelay = () => rand(16, 26);
+
+class Ufo {
+  constructor(small) {
+    this.small = small;
+    Object.assign(this, small ? UFO_SMALL : UFO_LARGE);
+    const dir  = Math.random() < 0.5 ? 1 : -1;
+    this.x     = dir > 0 ? -this.radius : W + this.radius;
+    this.y     = rand(60, H - 60);
+    this.vx    = dir * this.speed;
+    this.vy    = 0;
+    this.turnTimer  = 1;
+    this.fireTimer  = this.fireEvery;
+    this.sirenTimer = 0;
+    this.dead  = false;
+  }
+
+  update(dt) {
+    this.turnTimer -= dt;
+    if (this.turnTimer <= 0) {
+      this.vy = randInt(-1, 1) * this.speed * 0.7;
+      this.turnTimer = rand(0.7, 1.5);
+    }
+    this.sirenTimer -= dt;
+    if (this.sirenTimer <= 0) { sound.siren(this.small); this.sirenTimer = 0.24; }
+
+    this.x += this.vx * dt;
+    this.y  = wrap(this.y + this.vy * dt, H);
+    // Cruza la pantalla una sola vez
+    if (this.vx > 0 ? this.x > W + this.radius : this.x < -this.radius) this.dead = true;
+  }
+
+  tryShoot(dt) {
+    this.fireTimer -= dt;
+    if (this.fireTimer > 0) return [];
+    this.fireTimer = this.fireEvery;
+    sound.ufoShoot();
+    const angle = this.small
+      ? Math.atan2(ship.y - this.y, ship.x - this.x) + rand(-0.2, 0.2)
+      : rand(0, Math.PI * 2);
+    return [new Bullet(this.x, this.y, angle, { speed: 260, ttl: 2, color: UFO_COLOR })];
+  }
+
+  draw() {
+    const r = this.radius;
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.strokeStyle = UFO_COLOR;
+    ctx.lineWidth   = 1.5;
+    ctx.lineJoin    = 'round';
+    ctx.beginPath();
+    // Casco y línea central
+    ctx.moveTo(-r, 0);
+    ctx.lineTo(-r * 0.45, -r * 0.4);
+    ctx.lineTo( r * 0.45, -r * 0.4);
+    ctx.lineTo( r, 0);
+    ctx.lineTo( r * 0.45,  r * 0.4);
+    ctx.lineTo(-r * 0.45,  r * 0.4);
+    ctx.closePath();
+    ctx.lineTo(r, 0);
+    // Cúpula
+    ctx.moveTo(-r * 0.45, -r * 0.4);
+    ctx.lineTo(-r * 0.25, -r * 0.8);
+    ctx.lineTo( r * 0.25, -r * 0.8);
+    ctx.lineTo( r * 0.45, -r * 0.4);
+    ctx.stroke();
     ctx.restore();
   }
 }
@@ -475,6 +552,7 @@ const reducedMotion = !!window.matchMedia
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let ship, bullets, asteroids, particles, powerUps, texts;
+let ufo, ufoTimer, ufoBullets;   // ufo es null cuando no hay ninguno
 let bannerTimer, shakeTimer;
 let beatTimer, beatHigh;   // latido grave de fondo
 let score, lives, level;
@@ -505,6 +583,9 @@ function initGame() {
   particles = [];
   powerUps  = [];
   texts     = [];
+  ufo        = null;
+  ufoTimer   = ufoDelay();
+  ufoBullets = [];
   novaWave  = null;
   bannerTimer = BANNER_TIME;
   shakeTimer  = 0;
@@ -548,7 +629,34 @@ function collectPowerUp(type) {
   else ship.effects[type] = POWERUPS[type].duration;
 }
 
-// Destruye todos los asteroides sin dejar fragmentos
+// Destruye el OVNI; suelta siempre un power-up salvo con la bomba
+function killUfo(drop) {
+  addScore(ufo.points, ufo.x, ufo.y);
+  explode(ufo.x, ufo.y, 16);
+  sound.explosion(2);
+  if (drop) powerUps.push(new PowerUp(ufo.x, ufo.y));
+  ufo = null;
+}
+
+// Movimiento del OVNI y sus balas; solo aparece y dispara mientras se juega
+function updateUfo(dt) {
+  ufoBullets.forEach(b => b.update(dt));
+  ufoBullets = ufoBullets.filter(b => !b.dead);
+
+  if (ufo) {
+    ufo.update(dt);
+    if (state === 'playing') ufoBullets.push(...ufo.tryShoot(dt));
+    if (ufo.dead) ufo = null;
+  } else if (state === 'playing') {
+    ufoTimer -= dt;
+    if (ufoTimer <= 0) {
+      ufo = new Ufo(level >= UFO_SMALL_LEVEL && Math.random() < 0.5);
+      ufoTimer = ufoDelay();
+    }
+  }
+}
+
+// Destruye el OVNI y todos los asteroides sin dejar fragmentos
 function detonateNova() {
   ship.bombs--;
   sound.nova();
@@ -559,6 +667,19 @@ function detonateNova() {
     explode(a.x, a.y, a.size * 5);
   }
   asteroids = [];
+  ufoBullets = [];
+  if (ufo) killUfo(false);
+}
+
+// Golpe a la nave: lo absorbe el escudo o la destruye
+function hitShip() {
+  if (ship.has('shield')) {
+    sound.shieldBreak();
+    ship.effects.shield = 0;
+    ship.invincible     = 1;   // margen breve para apartarse
+  } else {
+    killShip();
+  }
 }
 
 function killShip() {
@@ -635,6 +756,7 @@ function update(dt) {
     asteroids.forEach(a => a.update(dt));
     powerUps.forEach(p => p.update(dt));
     powerUps = powerUps.filter(p => !p.dead);
+    updateUfo(dt);
     if (deadTimer <= 0) { state = 'playing'; ship.reset(); }
     return;
   }
@@ -653,6 +775,7 @@ function update(dt) {
   asteroids.forEach(a => a.update(asteroidDt));
   particles.forEach(p => p.update(dt));
   powerUps.forEach(p => p.update(dt));
+  updateUfo(dt);
 
   // Nave vs power-up
   for (const p of powerUps) {
@@ -682,23 +805,22 @@ function update(dt) {
     }
   }
   asteroids = asteroids.filter(a => !a.dead).concat(newAsteroids);
+
+  // Bala vs OVNI
+  for (const b of bullets) {
+    if (ufo && !b.dead && dist(b, ufo) < ufo.radius) {
+      b.dead = true;
+      killUfo(true);
+    }
+  }
   bullets   = bullets.filter(b => !b.dead);
 
-  // Nave vs asteroide
+  // Nave vs bala enemiga, OVNI o asteroide: como mucho un golpe por fotograma
   if (ship.invincible <= 0) {
-    for (const a of asteroids) {
-      if (dist(ship, a) < ship.radius + a.radius * 0.82) {
-        if (ship.has('shield')) {
-          // El escudo absorbe el golpe; la invencibilidad breve permite apartarse
-          sound.shieldBreak();
-          ship.effects.shield = 0;
-          ship.invincible     = 1;
-        } else {
-          killShip();
-        }
-        break;
-      }
-    }
+    const touches = e => dist(ship, e) < ship.radius + e.radius * 0.82;
+    const shot = ufoBullets.find(touches);
+    if (shot) shot.dead = true;
+    if (shot || (ufo && touches(ufo)) || asteroids.some(touches)) hitShip();
   }
 
   // Nivel completado
@@ -846,6 +968,8 @@ function draw() {
   asteroids.forEach(a => a.draw());
   powerUps.forEach(p => p.draw());
   bullets.forEach(b => b.draw());
+  ufoBullets.forEach(b => b.draw());
+  if (ufo) ufo.draw();
   ship.draw();
   texts.forEach(t => t.draw());
   if (novaWave) drawNovaWave();
