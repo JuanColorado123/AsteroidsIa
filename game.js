@@ -134,6 +134,7 @@ const POWERUP_CHANCE = 0.12;      // probabilidad de soltar un ítem por asteroi
 const POWERUP_TTL    = 10;        // segundos que el ítem permanece en pantalla
 const SLOW_FACTOR    = 0.5;       // velocidad de los asteroides en cámara lenta
 const NOVA_WAVE_TIME = 0.6;       // segundos que dura la onda expansiva de la bomba
+const HYPER_FACTOR   = 2.2;       // multiplica el empuje y, con él, la velocidad máxima
 const TRIPLE_SPREAD  = 0.2;       // separación en radianes entre las balas del abanico
 
 // duration en segundos; weight es el peso relativo en el sorteo de tipo
@@ -141,6 +142,7 @@ const POWERUPS = {
   triple: { label: 'T', name: 'TRIPLE', sides: 3, color: '#ffe600', duration: 10, weight: 3 },
   shield: { label: 'E', name: 'ESCUDO', sides: 6, color: '#50ff78', duration: 5,  weight: 3 },
   slow:   { label: 'L', name: 'LENTO',  sides: 4, color: '#5cf',    duration: 6,  weight: 3 },
+  hyper:  { label: 'H', name: 'HIPER',  sides: 5, color: '#ff8a3c', duration: 8,  weight: 3 },
   nova:   { label: 'N', name: 'NOVA',   sides: 8, color: '#f5f',    weight: 1 },  // se guarda, sin duración
 };
 
@@ -232,7 +234,7 @@ class Ship {
       this.effects[type] = Math.max(0, this.effects[type] - dt);
 
     const ROT   = 3.5;   // rad/s
-    const THRUST = 260;  // px/s²
+    const THRUST = 260 * (this.has('hyper') ? HYPER_FACTOR : 1);  // px/s²
     const DRAG   = 0.987;
 
     if (keys['ArrowLeft'])  this.angle -= ROT * dt;
@@ -293,11 +295,12 @@ class Ship {
 
     // Llama del propulsor
     if (this.thrusting && Math.random() > 0.35) {
+      const hyper = this.has('hyper');
       ctx.beginPath();
       ctx.moveTo(-8, -4);
-      ctx.lineTo(-8 - rand(6, 14), 0);
+      ctx.lineTo(-8 - (hyper ? rand(16, 30) : rand(6, 14)), 0);
       ctx.lineTo(-8,  4);
-      ctx.strokeStyle = 'rgba(255, 130, 0, 0.85)';
+      ctx.strokeStyle = hyper ? 'rgba(90, 200, 255, 0.95)' : 'rgba(255, 130, 0, 0.85)';
       ctx.stroke();
     }
 

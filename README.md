@@ -52,6 +52,7 @@ Aparecen a veces al destruir un asteroide y se recogen tocándolos con la nave. 
 | `T` (triángulo) | Triple tiro: dispara 3 balas en abanico | 10 s     |
 | `E` (hexágono)  | Escudo: absorbe un impacto de asteroide | 5 s o un golpe |
 | `L` (rombo)     | Slow motion: asteroides a la mitad de velocidad | 6 s |
+| `H` (pentágono) | Hiperpropulsión: mucha más aceleración y velocidad máxima | 8 s |
 | `N` (octágono)  | Bomba nova (escasa): se guarda y, con `B`, destruye todos los asteroides en pantalla | Un uso |
 
 ## Características
