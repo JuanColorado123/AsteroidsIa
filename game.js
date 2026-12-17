@@ -62,6 +62,9 @@ const RADII  = [0, 16, 30, 50];   // por tamaño 1, 2, 3
 const SPEEDS = [0, 85, 55, 32];   // velocidad base por tamaño
 const POINTS = [0, 100, 50, 20];  // puntos por tamaño
 
+// Los asteroides aceleran un 6 % por nivel, hasta un 60 %
+const levelSpeed = () => 1 + Math.min(0.6, (level - 1) * 0.06);
+
 // Variante de asteroide grande con muesca; vértices relativos al radio
 const NOTCHED_SHAPE = [
   [ 0.50, -0.80], [ 0.39, -0.20], [ 0.96, -0.02], [ 0.80,  0.60], [ 0.30,  0.57],
@@ -78,7 +81,7 @@ class Asteroid {
     this.dead = false;
 
     const angle = rand(0, Math.PI * 2);
-    const speed = SPEEDS[size] + rand(-15, 15);
+    const speed = (SPEEDS[size] + rand(-15, 15)) * levelSpeed();
     this.vx = Math.cos(angle) * speed;
     this.vy = Math.sin(angle) * speed;
     this.rotSpeed = rand(-1.2, 1.2);
@@ -340,8 +343,45 @@ class Particle {
   }
 }
 
+// ── Puntos flotantes ──────────────────────────────────────────────────────────
+class FloatingText {
+  constructor(x, y, text, color = '#fff') {
+    this.x     = x;
+    this.y     = y;
+    this.text  = text;
+    this.color = color;
+    this.life  = 0.9;
+    this.ttl   = this.life;
+    this.dead  = false;
+  }
+
+  update(dt) {
+    this.y   -= 30 * dt;
+    this.ttl -= dt;
+    if (this.ttl <= 0) this.dead = true;
+  }
+
+  draw() {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, this.ttl / this.life);
+    ctx.fillStyle   = this.color;
+    ctx.font        = '12px monospace';
+    ctx.textAlign   = 'center';
+    ctx.fillText(this.text, this.x, this.y);
+    ctx.restore();
+  }
+}
+
 // ── Estado del juego ──────────────────────────────────────────────────────────
-let ship, bullets, asteroids, particles, powerUps;
+const EXTRA_LIFE_EVERY = 10000;   // puntos por cada vida extra
+const MAX_ASTEROIDS    = 10;      // asteroides grandes como máximo al empezar un nivel
+const BANNER_TIME      = 1.8;     // segundos que se anuncia el nivel
+const SHAKE_TIME       = 0.4;     // segundos de sacudida de pantalla
+const reducedMotion = !!window.matchMedia
+  && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let ship, bullets, asteroids, particles, powerUps, texts;
+let bannerTimer, shakeTimer;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
@@ -349,13 +389,13 @@ let gameOverTimer;  // segundos hasta que se permite reiniciar
 let novaWave;   // onda expansiva en curso: { x, y, ttl } o null
 
 function spawnAsteroids(count) {
-  const SAFE_DIST = 130;
+  const SAFE_DIST = 150;   // distancia mínima a la nave
   for (let i = 0; i < count; i++) {
     let x, y;
     do {
       x = rand(0, W);
       y = rand(0, H);
-    } while (Math.hypot(x - W / 2, y - H / 2) < SAFE_DIST);
+    } while (dist({ x, y }, ship) < SAFE_DIST);
     asteroids.push(new Asteroid(x, y, 3));
   }
 }
@@ -366,7 +406,10 @@ function initGame() {
   asteroids = [];
   particles = [];
   powerUps  = [];
+  texts     = [];
   novaWave  = null;
+  bannerTimer = BANNER_TIME;
+  shakeTimer  = 0;
   score  = 0;
   lives  = 3;
   level  = 1;
@@ -376,10 +419,20 @@ function initGame() {
 
 function nextLevel() {
   level++;
-  bullets   = [];
-  particles = [];
-  ship.reset();
-  spawnAsteroids(3 + level);
+  bannerTimer = BANNER_TIME;
+  // La nave sigue donde estaba, con un margen para apartarse
+  ship.invincible = Math.max(ship.invincible, 2);
+  spawnAsteroids(Math.min(3 + level, MAX_ASTEROIDS));
+}
+
+function addScore(points, x, y) {
+  const before = Math.floor(score / EXTRA_LIFE_EVERY);
+  score += points;
+  texts.push(new FloatingText(x, y, `+${points}`));
+  if (Math.floor(score / EXTRA_LIFE_EVERY) > before) {
+    lives++;
+    texts.push(new FloatingText(ship.x, ship.y - 28, 'VIDA EXTRA', '#50ff78'));
+  }
 }
 
 function explode(x, y, count = 8) {
@@ -395,12 +448,17 @@ function collectPowerUp(type) {
 function detonateNova() {
   ship.bombs--;
   novaWave = { x: ship.x, y: ship.y, ttl: NOVA_WAVE_TIME };
-  for (const a of asteroids) score += POINTS[a.size];
+  shakeTimer = SHAKE_TIME;
+  for (const a of asteroids) {
+    addScore(POINTS[a.size], a.x, a.y);
+    explode(a.x, a.y, a.size * 5);
+  }
   asteroids = [];
 }
 
 function killShip() {
-  explode(ship.x, ship.y, 14);
+  explode(ship.x, ship.y, 24);
+  shakeTimer = SHAKE_TIME;
   ship.dead = true;
   ship.effects = {};
   lives--;
@@ -418,6 +476,11 @@ function update(dt) {
   // Se lee en todos los estados para que la pulsación no quede pendiente al reaparecer
   const bombPressed = pressed('KeyB');
 
+  // Efectos visuales: avanzan en todos los estados
+  if (bannerTimer > 0) bannerTimer -= dt;
+  if (shakeTimer  > 0) shakeTimer  -= dt;
+  texts.forEach(t => t.update(dt));
+  texts = texts.filter(t => !t.dead);
   if (novaWave) {
     novaWave.ttl -= dt;
     if (novaWave.ttl <= 0) novaWave = null;
@@ -477,7 +540,7 @@ function update(dt) {
       if (!a.dead && !b.dead && dist(b, a) < a.radius) {
         b.dead = true;
         a.dead = true;
-        score += POINTS[a.size];
+        addScore(POINTS[a.size], a.x, a.y);
         explode(a.x, a.y, a.size * 5);
         newAsteroids.push(...a.split());
         if (Math.random() < POWERUP_CHANCE) powerUps.push(new PowerUp(a.x, a.y));
@@ -583,14 +646,28 @@ function draw() {
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, W, H);
 
+  ctx.save();
+  if (shakeTimer > 0 && !reducedMotion) {
+    const power = 7 * shakeTimer / SHAKE_TIME;
+    ctx.translate(rand(-power, power), rand(-power, power));
+  }
   particles.forEach(p => p.draw());
   asteroids.forEach(a => a.draw());
   powerUps.forEach(p => p.draw());
   bullets.forEach(b => b.draw());
   ship.draw();
+  texts.forEach(t => t.draw());
   if (novaWave) drawNovaWave();
+  ctx.restore();
 
   drawHUD();
+
+  if (bannerTimer > 0 && state === 'playing') {
+    ctx.textAlign = 'center';
+    ctx.font      = 'bold 30px monospace';
+    ctx.fillStyle = `rgba(255,255,255,${Math.min(1, bannerTimer).toFixed(2)})`;
+    ctx.fillText(`NIVEL ${level}`, W / 2, H / 3);
+  }
 
   if (state === 'gameover')
     drawOverlay('GAME OVER', `PUNTAJE: ${score}   —   ESPACIO PARA REINICIAR`);
