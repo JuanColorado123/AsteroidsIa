@@ -33,6 +33,7 @@ Luego visita `http://localhost:3000`.
 | `←` `→`   | Rotar nave |
 | `↑`       | Propulsar  |
 | `Espacio` | Disparar   |
+| `B`       | Detonar bomba nova |
 
 ## Puntuación
 
@@ -44,13 +45,14 @@ Luego visita `http://localhost:3000`.
 
 ## Power-ups
 
-Aparecen a veces al destruir un asteroide y se recogen tocándolos con la nave. Desaparecen a los 10 segundos. Los efectos activos se pierden al morir.
+Aparecen a veces al destruir un asteroide y se recogen tocándolos con la nave. Desaparecen a los 10 segundos. Los efectos activos se pierden al morir; las bombas guardadas, no.
 
 | Ítem            | Efecto                                | Duración |
 | --------------- | ------------------------------------- | -------- |
 | `T` (triángulo) | Triple tiro: dispara 3 balas en abanico | 10 s     |
 | `E` (hexágono)  | Escudo: absorbe un impacto de asteroide | 5 s o un golpe |
 | `L` (rombo)     | Slow motion: asteroides a la mitad de velocidad | 6 s |
+| `N` (octágono)  | Bomba nova (escasa): se guarda y, con `B`, destruye todos los asteroides en pantalla | Un uso |
 
 ## Características
 

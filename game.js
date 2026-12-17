@@ -133,6 +133,7 @@ class Asteroid {
 const POWERUP_CHANCE = 0.12;      // probabilidad de soltar un ítem por asteroide destruido
 const POWERUP_TTL    = 10;        // segundos que el ítem permanece en pantalla
 const SLOW_FACTOR    = 0.5;       // velocidad de los asteroides en cámara lenta
+const NOVA_WAVE_TIME = 0.6;       // segundos que dura la onda expansiva de la bomba
 const TRIPLE_SPREAD  = 0.2;       // separación en radianes entre las balas del abanico
 
 // duration en segundos; weight es el peso relativo en el sorteo de tipo
@@ -140,6 +141,7 @@ const POWERUPS = {
   triple: { label: 'T', name: 'TRIPLE', sides: 3, color: '#ffe600', duration: 10, weight: 3 },
   shield: { label: 'E', name: 'ESCUDO', sides: 6, color: '#50ff78', duration: 5,  weight: 3 },
   slow:   { label: 'L', name: 'LENTO',  sides: 4, color: '#5cf',    duration: 6,  weight: 3 },
+  nova:   { label: 'N', name: 'NOVA',   sides: 8, color: '#f5f',    weight: 1 },  // se guarda, sin duración
 };
 
 // Parpadeo de aviso durante los últimos 2 segundos
@@ -203,6 +205,7 @@ class PowerUp {
 class Ship {
   constructor() {
     this.effects = {};   // segundos restantes por tipo; se conservan al pasar de nivel
+    this.bombs   = 0;    // bombas nova guardadas; se conservan también al morir
     this.reset();
   }
 
@@ -339,6 +342,7 @@ let ship, bullets, asteroids, particles, powerUps;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
+let novaWave;   // onda expansiva en curso: { x, y, ttl } o null
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -358,6 +362,7 @@ function initGame() {
   asteroids = [];
   particles = [];
   powerUps  = [];
+  novaWave  = null;
   score  = 0;
   lives  = 3;
   level  = 1;
@@ -378,7 +383,16 @@ function explode(x, y, count = 8) {
 }
 
 function collectPowerUp(type) {
-  ship.effects[type] = POWERUPS[type].duration;
+  if (type === 'nova') ship.bombs++;
+  else ship.effects[type] = POWERUPS[type].duration;
+}
+
+// Destruye todos los asteroides sin dejar fragmentos
+function detonateNova() {
+  ship.bombs--;
+  novaWave = { x: ship.x, y: ship.y, ttl: NOVA_WAVE_TIME };
+  for (const a of asteroids) score += POINTS[a.size];
+  asteroids = [];
 }
 
 function killShip() {
@@ -396,6 +410,14 @@ function killShip() {
 
 // ── Update ────────────────────────────────────────────────────────────────────
 function update(dt) {
+  // Se lee en todos los estados para que la pulsación no quede pendiente al reaparecer
+  const bombPressed = pressed('KeyB');
+
+  if (novaWave) {
+    novaWave.ttl -= dt;
+    if (novaWave.ttl <= 0) novaWave = null;
+  }
+
   if (state === 'gameover') {
     if (pressed('Space')) initGame();
     particles.forEach(p => p.update(dt));
@@ -418,6 +440,8 @@ function update(dt) {
   if (pressed('Space')) {
     bullets.push(...ship.tryShoot());
   }
+
+  if (bombPressed && ship.bombs > 0) detonateNova();
 
   ship.update(dt);
   bullets.forEach(b => b.update(dt));
@@ -506,6 +530,14 @@ function drawHUD() {
   for (let i = 0; i < lives; i++)
     drawLifeIcon(W - 16 - i * 22, 18);
 
+  // Bombas guardadas, bajo las vidas
+  if (ship.bombs > 0) {
+    ctx.textAlign = 'right';
+    ctx.font = '13px monospace';
+    ctx.fillStyle = POWERUPS.nova.color;
+    ctx.fillText(`[B] NOVA x${ship.bombs}`, W - 14, 48);
+  }
+
   // Efectos activos, bajo el puntaje
   ctx.textAlign = 'left';
   ctx.font = '13px monospace';
@@ -515,6 +547,18 @@ function drawHUD() {
     ctx.fillStyle = POWERUPS[type].color;
     ctx.fillText(`${POWERUPS[type].name} ${Math.ceil(t)}s`, 14, 48 + i * 18);
   });
+}
+
+function drawNovaWave() {
+  const t = novaWave.ttl / NOVA_WAVE_TIME;   // 1 → 0
+  ctx.save();
+  ctx.globalAlpha = t;
+  ctx.strokeStyle = POWERUPS.nova.color;
+  ctx.lineWidth   = 3;
+  ctx.beginPath();
+  ctx.arc(novaWave.x, novaWave.y, (1 - t) * Math.hypot(W, H), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawOverlay(title, sub) {
@@ -536,6 +580,7 @@ function draw() {
   powerUps.forEach(p => p.draw());
   bullets.forEach(b => b.draw());
   ship.draw();
+  if (novaWave) drawNovaWave();
 
   drawHUD();
 
